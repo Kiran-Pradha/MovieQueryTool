@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🍿 Movies Database Query Tool</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+
+<style>
+body { font-family: 'Segoe UI', sans-serif; background: linear-gradient(135deg, #fff7f0, #fde2e4, #f8d7ff); min-height:100vh; margin:0; overflow-x:hidden; }
+.popcorn { position: fixed; top:-50px; font-size:2rem; animation: fall linear infinite; z-index:0; opacity:0.8; }
+@keyframes fall { to { transform: translateY(110vh); opacity:0.5; } }
+.container-custom { position:relative; z-index:1; max-width:1200px; margin:50px auto; background:rgba(255,255,255,0.95); border-radius:20px; padding:30px; box-shadow:0 8px 25px rgba(0,0,0,0.15);}
+h1 { font-weight:bold; color:#d9480f; text-shadow:0 0 8px rgba(255,196,0,0.5); margin-bottom:30px; text-align:center; font-size:2.3rem;}
+.query-box { background: linear-gradient(145deg, #fff7f0, #ffe8d6); border-radius:16px; padding:25px; margin-bottom:30px; box-shadow: inset 0 3px 10px rgba(0,0,0,0.08); text-align:center; }
+.query-input { background:#fff; border:2px solid #ffb703; border-radius:12px; padding:12px 15px; font-size:16px; transition:0.3s;}
+.query-input:focus { border-color:#fb8500; box-shadow:0 0 10px #ffb703; }
+.btn-popcorn { background: linear-gradient(135deg,#ffb703,#fb8500); border:none; padding:14px 28px; border-radius:30px; font-size:18px; font-weight:bold; color:white; cursor:pointer; transition:all 0.3s ease-in-out; box-shadow:0 4px 12px rgba(251,133,0,0.5);}
+.btn-popcorn:hover { background: linear-gradient(135deg,#fb8500,#d9480f); box-shadow:0 6px 16px rgba(217,72,15,0.7); transform: scale(1.08);}
+.table-container { background:#fff; border-radius:15px; padding:20px; box-shadow:0 6px 20px rgba(0,0,0,0.12);}
+table.dataTable { border-radius:12px; overflow:hidden; text-align:center; width:100%; color:#2d2d2d; }
+table.dataTable thead th { background: linear-gradient(90deg, #ffe8d6, #fff1e6); color:#9d0208; font-weight:bold; text-align:center; padding:14px; font-size:15px; }
+table.dataTable tbody tr:nth-child(odd) { background:#fff7f0; }
+table.dataTable tbody tr:nth-child(even) { background:#ffe8d6; }
+table.dataTable tbody tr:hover { background:#ffd6a5 !important; transform: scale(1.005); box-shadow:0 2px 6px rgba(0,0,0,0.15);}
+.dataTables_wrapper .dataTables_filter input { border-radius:8px; border:1px solid #ffb703; padding:6px 10px; background:#fff7f0; color:#2d2d2d; }
+</style>
+</head>
+<body>
+
+<div id="popcornContainer"></div>
+
+<div class="container-custom">
+<h1>🍿 Movies Database Query Tool</h1>
+
+<div class="query-box text-center">
+<input type="text" id="queryInput" class="form-control query-input mb-3" placeholder="Enter your SQL query here">
+<button id="runQuery" class="btn-popcorn">🎬 Run Query</button>
+</div>
+
+<div id="resultContainer" class="table-container table-responsive">
+<table id="resultsTable" class="table table-striped table-bordered display">
+<thead><tr id="tableHead"></tr></thead>
+<tbody id="tableBody"></tbody>
+</table>
+</div>
+</div>
+
+<!-- Full Overview Modal -->
+<div class="modal fade" id="overviewModal" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog modal-lg modal-dialog-centered">
+<div class="modal-content">
+<div class="modal-header">
+<h5 class="modal-title">Full Movie Overview</h5>
+<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+</div>
+<div class="modal-body" id="overviewModalBody" style="white-space: pre-wrap;"></div>
+</div>
+</div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+
+<script>
+function createPopcorn() {
+    const popcorn = document.createElement("div");
+    popcorn.classList.add("popcorn");
+    popcorn.textContent = "🍿";
+    popcorn.style.left = Math.random() * 100 + "vw";
+    popcorn.style.animationDuration = 5 + Math.random() * 5 + "s";
+    document.getElementById("popcornContainer").appendChild(popcorn);
+    setTimeout(() => popcorn.remove(), 10000);
+}
+setInterval(createPopcorn, 800);
+
+$(document).ready(function () {
+  let dataTable;
+
+  $('#runQuery').on('click', async function () {
+    let query = $('#queryInput').val().trim();
+    if (!query) { alert("Enter SQL query!"); return; }
+
+    try {
+      const resp = await fetch('http://127.0.0.1:5000/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query })
+      });
+      const payload = await resp.json();
+      if (!payload || payload.status==="error") { alert(payload?.message || "Error"); return; }
+
+      let columns = payload.data.length>0 ? Object.keys(payload.data[0]) : [];
+      let rows = payload.data.map(r=>columns.map(c=>r[c]));
+
+      if ($.fn.DataTable.isDataTable('#resultsTable')) dataTable.destroy();
+      $('#tableHead').empty(); $('#tableBody').empty();
+
+      if(columns.length===0) { $('#tableHead').append('<th>No data found</th>'); return; }
+
+      $('#tableHead').append(columns.map(c=>`<th>${c}</th>`).join(''));
+
+      rows.forEach((r,rowIndex)=>{
+        const cells = r.map((cell,colIndex)=>{
+          const colName = columns[colIndex];
+          if(colName.toLowerCase()==="overview") {
+            // ✅ use the actual "id" column value for full overview
+            const movieId = r[columns.indexOf("id")];
+            return `<td>
+                      <span>${(cell||'').substring(0,200)}</span>
+                      ${cell && cell.length > 200 ? 
+                        `<button class="btn btn-sm btn-warning ms-2" onclick="showFullOverview(${movieId})">Read More</button>` 
+                        : ""}
+                    </td>`;
+          } else return `<td>${cell||''}</td>`;
+        }).join('');
+        $('#tableBody').append(`<tr>${cells}</tr>`);
+      });
+
+      dataTable = $('#resultsTable').DataTable({ pageLength:10, lengthMenu:[5,10,25,50], responsive:true, order:[] });
+    } catch(err){ alert("Backend error: "+err); }
+  });
+});
+
+async function showFullOverview(movieId) {
+  try {
+    const resp = await fetch(`http://127.0.0.1:5000/full_overview/${movieId}`);
+    const data = await resp.json();
+    if(data.status==="success") {
+      $('#overviewModalBody').text(data.overview);
+      new bootstrap.Modal(document.getElementById('overviewModal')).show();
+    } else alert(data.message||"Error");
+  } catch(err){ alert("Backend error: "+err); }
+}
+</script>
+</body>
+</html>
